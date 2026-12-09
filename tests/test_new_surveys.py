@@ -111,15 +111,15 @@ def scenario(monkeypatch):
 
 
 def test_scenario_1_inserts_new_surveys_then_updates_all(scenario, monkeypatch):
-    monkeypatch.setattr(config.RisView, "ALL_OPEN", False)
+    monkeypatch.setattr(config.RisView, "FIXED_STATUS", None)
     number, calls = scenario({"a", "b"}, {"a"})
     assert number == 1
     assert calls == [(s, inc.INSERT, {"b"}) for s in pipeline.STEPS] + [(s, inc.UPDATE, None) for s in pipeline.STEPS]
 
 
 def test_scenario_1_all_open_inserts_only(scenario):
-    """ris_kpi_golden_survey_processed_open (ALL_OPEN): 1a only, no 1b update pass."""
-    assert config.RisView.ALL_OPEN
+    """Fixed status (this copy: every defect Closed): 1a only, no 1b update pass."""
+    assert config.RisView.FIXED_STATUS == "Closed"
     number, calls = scenario({"a", "b"}, {"a"})
     assert number == 1
     assert calls == [(s, inc.INSERT, {"b"}) for s in pipeline.STEPS]

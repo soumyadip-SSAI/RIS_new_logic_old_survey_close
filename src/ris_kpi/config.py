@@ -168,9 +168,10 @@ class RisView:
     # survey_data_map / master_defect_type (view step: UPC filter, UPC lengths, DB id columns)
     DB_TABLES_DIR = DB_TABLES_DIR
     STATUS_DB_TABLES = ["dlm_defect_case", "udm_defect_reference"]
-    # True (this copy, ris_kpi_golden_survey_processed_open) = every status is Open: STATUS_DB_TABLES are not read and
-    # no status is taken from the DB (ris_view/silver_status.py). False = Open, then the DB case status (UPDATE).
-    ALL_OPEN = True
+    # Status given to EVERY defect, no DB lookup: 'Closed' in this copy (ris_kpi_golden_survey_processed_close), 'Open'
+    # in ris_kpi_golden_survey_processed_open. STATUS_DB_TABLES are then not read (ris_view/silver_status.py) and
+    # ris_view runs pass 1a only (ris_view/pipeline.py). None = the DB rule: Open, then the DB case status (UPDATE).
+    FIXED_STATUS = "Closed"
     # True = keep only UPCs present in master_upc_project (intermediate + view steps): upc_id and the UPC lengths
     # (upc_length_km / upc_lane_length_km) come from it. Follows KEEP_ROWS_WITHOUT_UPC_ID (.env)
     FILTER_BY_PROJECT_MASTER = not KEEP_ROWS_WITHOUT_UPC_ID

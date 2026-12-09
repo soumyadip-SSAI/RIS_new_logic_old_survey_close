@@ -1,10 +1,11 @@
 # RIS KPI (new silver logic) - processed surveys
 
-> **This copy (`ris_kpi_golden_survey_processed_open`): every status is Open.** `RisView.ALL_OPEN = True` in
+> **This copy (`ris_kpi_golden_survey_processed_close`): every status is Closed.** `RisView.FIXED_STATUS = "Closed"` in
 > `src/ris_kpi/config.py`: `dlm_defect_case` / `udm_defect_reference` are not read, every silver status row has
-> `final_status` Open, so `intermediate_10m_data` / `ris_view_data` have Open statuses only (close rows = 0).
-> **Only pass 1a:** these are old surveys, every defect Open, no closure: `ris-kpi run` calculates ris_view once
-> (1a, insert) and skips the 1b update pass (it would only recalculate the same Open statuses).
+> `final_status` Closed, so `intermediate_10m_data` statuses are Closed and every count / affected length of
+> `ris_view_data` is under `close` (the `open` rows are still there, with 0).
+> **Only pass 1a:** `ris-kpi run` calculates ris_view once (1a, insert) and skips the 1b update pass (it would only set
+> the same Closed status again).
 > **Rows without DB ids, one setting per id (`.env`):** `KEEP_ROWS_WITHOUT_UPC_ID=False` (`upc_id` gives the UPC
 > lengths: UPCs not in `master_upc_project` are left out), `KEEP_ROWS_WITHOUT_DEFECT_TYPE_ID=True`,
 > `KEEP_ROWS_WITHOUT_SURVEY_ID=True`, `KEEP_ROWS_WITHOUT_SURVEY_SOURCE_ID=True`: rows are created with the empty ids.

@@ -118,6 +118,17 @@ def add_status(silver, defect_collection, udm_defect_reference, cases, silver_ke
     return out
 
 
+def add_fixed_status(silver, label, status):
+    """Every row with final_status = status ('Open' / 'Closed', RisView.FIXED_STATUS), no DB lookup;
+    defect_reference_id / current_status empty. Same columns and order as add_status."""
+    fixed = pd.DataFrame({"defect_reference_id": pd.NA, "current_status": pd.NA, "final_status": status},
+                         index=range(len(silver)))
+    out = _with_status(silver, fixed)
+    log.info("  %-28s %s rows | final_status: %s on every row (RisView.FIXED_STATUS, no DB lookup)", label,
+             f"{len(out):,}", status)
+    return out
+
+
 def add_open_status(silver, label):
     """New survey (not in ris_view_data yet): no DB lookup — defect_reference_id / current_status empty,
     final_status 'Open' on every row. Same columns and order as add_status."""

@@ -1,4 +1,4 @@
-"""ris_kpi_golden_survey_processed_open: every status Open, dlm_defect_case / udm_defect_reference never read."""
+"""ris_kpi_golden_survey_processed_close: every status Closed, dlm_defect_case / udm_defect_reference never read."""
 import pytest
 
 from ris_kpi.common import storage
@@ -10,10 +10,10 @@ from test_new_logic import rows
 
 
 def test_switch_is_on_in_this_copy():
-    assert RisView.ALL_OPEN
+    assert RisView.FIXED_STATUS == "Closed"
 
 
-def test_insert_and_update_all_open_without_db(monkeypatch, tmp_path):
+def test_insert_and_update_all_closed_without_db(monkeypatch, tmp_path):
     monkeypatch.setattr(RisView, "SILVER_STATUS_ROOT", tmp_path)
     monkeypatch.setattr(silver_status, "load_silver",
                         lambda folder, table, **kw: rows(id=["1", "2"], defect_id=["D1", "D2"], breach_flag=["1", "0"]))
@@ -22,17 +22,17 @@ def test_insert_and_update_all_open_without_db(monkeypatch, tmp_path):
     for mode in (inc.INSERT, inc.UPDATE):
         out = silver_status.run(mode=mode, surveys=None)
         assert set(out) == set(RisView.STATUS_TABLES)
-        assert all(df["final_status"].tolist() == ["Open", "Open"] for df in out.values())
+        assert all(df["final_status"].tolist() == ["Closed", "Closed"] for df in out.values())
     saved = storage.read_text(storage.find_latest(tmp_path, "master_pothole"), empty_as_null=False)
-    assert saved["final_status"].tolist() == ["Open", "Open"] and len(saved) == 2
+    assert saved["final_status"].tolist() == ["Closed", "Closed"] and len(saved) == 2
 
 
-def test_update_without_saved_table_is_open(monkeypatch, tmp_path):
+def test_update_without_saved_table_is_closed(monkeypatch, tmp_path):
     monkeypatch.setattr(RisView, "SILVER_STATUS_ROOT", tmp_path)
     monkeypatch.setattr(silver_status, "load_silver", lambda folder, table, **kw: rows(id=["1"], defect_id=["D1"]))
     monkeypatch.setattr(silver_status, "load_db_tables", lambda *a, **k: pytest.fail("DB read"))
     out = silver_status.run(mode=inc.UPDATE)
-    assert all(df["final_status"].tolist() == ["Open"] for df in out.values())
+    assert all(df["final_status"].tolist() == ["Closed"] for df in out.values())
 
 
 
@@ -84,3 +84,32 @@ def test_defect_type_refresh_without_survey_source_id():
     out = refresh_defect_type_ids(df, db, touch=("updated_at", "t1"))
     assert out["defect_type_id"].tolist()[0] == "d-pot" and pd.isna(out["defect_type_id"].iloc[1])
     assert out["updated_at"].tolist() == ["t0", "t0"]
+
+
+
+def test_kpis_all_under_close():
+    """Every defect Closed: intermediate_10m_data statuses Closed, every count / affected length of ris_view_data under
+    'close' (Total rows too); the 'open' rows are 0."""
+    import pandas as pd
+
+    from ris_kpi.ris_view.intermediate_10m import build_intermediate_10m, ca_only, cracking_10m, line_defect_10m
+    from ris_kpi.ris_view.view_table import build_view
+    from test_new_logic import line_tables
+
+    parent, ca, child = line_tables("1", ["1", "0"], "Closed")
+    rough = line_defect_10m(parent, ca, ca_only(child, "As per IRC", "r"), "roughness")
+    rut = line_defect_10m(parent, ca, ca_only(child, "As per IRC", "r"), "rutting")
+    crack_ca = rows(id=["K1"], lane=["L1"], end_chainage=["40"], breach_flag=["1"], final_status=["Closed"])
+    crack_child = rows(lane=["L1"] * 4, start_chainage=["0", "10", "20", "30"], end_chainage=["10", "20", "30", "40"],
+                       breach_flag=["1"] * 4, pavement_type=["Asphalt"] * 4, threshold_name=["As per CA"] * 4)
+    m = build_intermediate_10m(rough, rut, cracking_10m(crack_ca, ca_only(crack_child, "As per IRC", "c")))
+    assert set(m.loc[m["final_flag"] == 1, "total_status"]) == {"Closed"}
+
+    table = lambda: rows(id=["a"], breach_flag=["1"], final_status=["Closed"], pavement_type=["Asphalt"])
+    tables = {d: table() for d in ("Roughness", "Rutting", "Cracking", "Pothole", "Ravelling")}
+    upc = pd.DataFrame({"upc": ["N/1"], "upc_length_km": [1.0], "upc_lane_length_km": [4.0]})
+    view = build_view(tables, m, upc)
+    assert set(view["status"]) == {"open", "close"}                    # both rows still there
+    assert (view.loc[view.status == "open", ["total_defects_ca", "affected_length_ca_m"]] == 0).all().all()
+    total = view[(view.defect_type == "Total") & (view.status == "close")].iloc[0]
+    assert total.total_defects_ca == 5 and total.affected_length_ca_m > 0

@@ -11,9 +11,9 @@ defect_reference_id / current_status / final_status (ris_view/status.py) and sav
                         -> rows with a DB case update their status in the newest saved table; the others stay as they
                         are. No saved table yet -> the whole table is saved.
 
-With RisView.ALL_OPEN = True (this copy) every status is Open in both modes and dlm_defect_case / udm_defect_reference
-are not read: INSERT as above; UPDATE keeps the saved rows (final_status Open), or saves the silver rows as Open when
-there is no saved table yet.
+With RisView.FIXED_STATUS ('Closed' in this copy) every status is that value in both modes and dlm_defect_case /
+udm_defect_reference are not read: INSERT adds the silver rows with it; UPDATE sets it on the saved rows, or saves the
+silver rows with it when there is no saved table yet.
 
     ris-kpi ris-view --step silver-status        # this step only (UPDATE)
 """
@@ -25,7 +25,7 @@ from ris_kpi.common.storage import load_latest, save_run
 from ris_kpi.config import RisView as cfg
 from ris_kpi.ris_view.incremental import (INSERT, SILVER_SURVEY, UPDATE, insert_surveys, keep_surveys,
                                           update_silver_status)
-from ris_kpi.ris_view.status import add_open_status, add_status, case_status
+from ris_kpi.ris_view.status import add_fixed_status, add_open_status, add_status, case_status
 
 log = logging.getLogger("silver_status")
 
@@ -34,8 +34,8 @@ def run(mode=UPDATE, surveys=None, run_time=None):
     """mode INSERT / UPDATE; surveys: survey keys to calculate (None = all); run_time: not used (same signature as
     the other steps). Returns {table: saved table}."""
 
-    if cfg.ALL_OPEN:
-        return run_all_open(mode, surveys)
+    if cfg.FIXED_STATUS:
+        return run_fixed_status(mode, surveys, cfg.FIXED_STATUS)
 
     # --- 1. Status tables (DB export), UPDATE only ---
     if mode == UPDATE:
@@ -58,19 +58,19 @@ def run(mode=UPDATE, surveys=None, run_time=None):
     return outputs
 
 
-def run_all_open(mode, surveys):
-    """Every status Open, no DB status table read (RisView.ALL_OPEN; see the module doc)."""
-    log.info("Every status Open (RisView.ALL_OPEN): dlm_defect_case / udm_defect_reference not read")
+def run_fixed_status(mode, surveys, status):
+    """Every status = status (RisView.FIXED_STATUS), no DB status table read (see the module doc)."""
+    log.info("Every status %s (RisView.FIXED_STATUS): dlm_defect_case / udm_defect_reference not read", status)
     outputs = {}
     for table in cfg.STATUS_TABLES:
         base, _ = load_latest(cfg.SILVER_STATUS_ROOT, table, empty_as_null=False)
         if mode == UPDATE and base is not None:
-            out = base.assign(final_status="Open")
-            log.info("  %-28s %s saved rows | final_status: Open", table, f"{len(out):,}")
+            out = base.assign(final_status=status)
+            log.info("  %-28s %s saved rows | final_status: %s", table, f"{len(out):,}", status)
         else:
             silver = keep_surveys(load_silver(cfg.SILVER_INPUT_DIR, table, keep_upcs=cfg.KEEP_UPCS), surveys,
                                   SILVER_SURVEY)
-            fresh = add_open_status(silver, table)
+            fresh = add_fixed_status(silver, table, status)
             out = insert_surveys(base, fresh, SILVER_SURVEY, table) if mode == INSERT else fresh
         save_run(out, cfg.SILVER_STATUS_ROOT, table)
         outputs[table] = out
