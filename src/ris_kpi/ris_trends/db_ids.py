@@ -10,21 +10,20 @@
 created_at / updated_at are set when the rows are appended (ris_trends/append.py).
 
 Every lookup is de-duplicated on its key (first row kept, logged), so the joins never add rows. Rows whose id is not
-found are logged and, with DROP_ROWS_WITHOUT_IDS (.env), dropped.
+found are logged and, kept or dropped per id (KEEP_ROWS_WITHOUT_<ID> in .env, common/id_rules.py).
 """
 import logging
 import uuid
 
 import pandas as pd
 
-from ris_kpi import config
+from ris_kpi.common import id_rules
 from ris_kpi.common.db_ids import SURVEY_ID_KEYS, survey_id_lookup
 from ris_kpi.common.keys import to_str_id as text_id, upc_slash
 
 log = logging.getLogger(__name__)
 
 ID_DB_TABLES = ["master_upc_project", "master_survey_system", "survey_data_map"]
-REQUIRED_IDS = ["upc_id", "survey_id", "survey_source_id"]
 SURVEY_KEYS = ["upc", "phase", "cycle", "defect_detected_on"]
 
 
@@ -82,19 +81,7 @@ def add_db_ids(df, db_tables, survey_id_fallback=False):
     return df.drop(columns=["_upc", "_src", "_phase", "_cycle"])
 
 
-def drop_rows_without_ids(df, drop=True):
-    """Rows with an empty upc_id / survey_id / survey_source_id: dropped (drop=True) or kept (drop=False); logged
-    either way. KEEP_ROWS_WITHOUT_SURVEY_ID: an empty survey_id alone keeps the row (pushed as NULL)."""
-    required = [c for c in REQUIRED_IDS if not (c == "survey_id" and config.KEEP_ROWS_WITHOUT_SURVEY_ID)]
-    if len(required) < len(REQUIRED_IDS):
-        no_survey = df["survey_id"].isna() & df[required].notna().all(axis=1)
-        if no_survey.any():
-            log.warning("Kept %s / %s rows without survey_id (KEEP_ROWS_WITHOUT_SURVEY_ID: survey_id stays "
-                        "empty, pushed as NULL):\n%s", int(no_survey.sum()), len(df),
-                        df.loc[no_survey, SURVEY_KEYS].drop_duplicates().to_string(index=False))
-    missing = df[required].isna().any(axis=1)
-    if missing.any():
-        log.warning("%s %s / %s rows with an empty %s:\n%s", "Dropped" if drop else "Kept (DROP_ROWS_WITHOUT_IDS=False)",
-                    int(missing.sum()), len(df), " / ".join(required),
-                    df.loc[missing, SURVEY_KEYS + REQUIRED_IDS].drop_duplicates(SURVEY_KEYS).to_string(index=False))
-    return df[~missing].reset_index(drop=True) if drop else df.reset_index(drop=True)
+def drop_rows_without_ids(df, keep=None):
+    """Rows with an empty upc_id / defect_type_id / survey_id / survey_source_id: kept or dropped, one .env setting
+    per id (KEEP_ROWS_WITHOUT_<ID>, common/id_rules.py); logged either way. keep: {id column: bool} overrides."""
+    return id_rules.drop_rows_without_ids(df, SURVEY_KEYS, keep)

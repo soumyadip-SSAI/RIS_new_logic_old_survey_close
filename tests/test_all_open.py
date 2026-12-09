@@ -33,3 +33,37 @@ def test_update_without_saved_table_is_open(monkeypatch, tmp_path):
     monkeypatch.setattr(silver_status, "load_db_tables", lambda *a, **k: pytest.fail("DB read"))
     out = silver_status.run(mode=inc.UPDATE)
     assert all(df["final_status"].tolist() == ["Open"] for df in out.values())
+
+
+
+def test_rows_kept_without_survey_ids_but_not_without_upc_id():
+    """master_survey_system / survey_data_map without a match (e.g. empty PROD export): the ris_view_data rows are
+    still created with an empty survey_id / survey_source_id. upc_id stays required (UPC lengths): a UPC not in
+    master_upc_project is filtered out, and a row without upc_id is dropped."""
+    import pandas as pd
+
+    from ris_kpi.common.db_tables import REQUIRED_COLUMNS
+    from ris_kpi.ris_view.db_ids import add_db_ids, drop_rows_without_ids
+    from ris_kpi.ris_view.project_master import filter_project_upcs, load_project_master
+    from ris_kpi.ris_view.view_table import build_view
+
+    keep = {"upc_id": False, "defect_type_id": True, "survey_id": True, "survey_source_id": True}   # this copy's .env
+    db = {t: pd.DataFrame(columns=c, dtype="string") for t, c in REQUIRED_COLUMNS.items()}
+    db["master_upc_project"] = pd.DataFrame({"id": ["u1"], "upc": ["N/1"], "length_km": ["2.5"],
+                                             "lane_length_km": ["10"]}, dtype="string")
+    project = load_project_master(db["master_upc_project"])
+    table = lambda upc: rows(id=["a"], breach_flag=["1"], final_status=["Open"], pavement_type=["Asphalt"]).assign(upc=upc)
+    tables = filter_project_upcs({d: pd.concat([table("N/1"), table("N/9")], ignore_index=True)
+                                  for d in ("Roughness", "Rutting", "Cracking", "Pothole", "Ravelling")},
+                                 project, not keep["upc_id"])
+    assert all(set(df["upc"]) == {"N/1"} for df in tables.values())        # N/9 not in master_upc_project
+    m10 = rows(lane=["L1"], start_chainage=[0.0], end_chainage=[10.0], length_m=[10.0], pavement_type=["Asphalt"],
+               roughness_final_flag=[1], roughness_status=["Open"], rutting_final_flag=[0], rutting_status=[None],
+               cracking_final_flag=[0], cracking_status=[None], final_flag=[1], total_status=["Open"])
+    view = build_view(tables, m10, project)
+    out = drop_rows_without_ids(add_db_ids(view, db), keep=keep)
+    assert len(out) == len(view) > 0 and (out["upc_id"] == "u1").all()
+    assert (out["upc_length_km"] == 2.5).all()
+    assert out[["survey_id", "survey_source_id"]].isna().all().all()
+    no_upc = drop_rows_without_ids(out.assign(upc_id=[pd.NA] + ["u1"] * (len(out) - 1)), keep=keep)
+    assert len(no_upc) == len(out) - 1                                    # a row without upc_id is dropped

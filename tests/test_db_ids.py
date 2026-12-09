@@ -59,23 +59,40 @@ def test_trends_ids_and_dropped_rows():
     assert out["upc"].tolist() == ["N/1"]                                  # N/2: no survey id -> dropped
     assert out[["upc_id", "survey_id", "survey_source_id"]].iloc[0].tolist() == ["11", "s1", "9"]
     assert "created_at" not in out.columns                                 # set when appended
-    kept = trends_ids.drop_rows_without_ids(trends_ids.add_db_ids(rows, DB), drop=False)
-    assert kept["upc"].tolist() == ["N/1", "N/2"] and pd.isna(kept["survey_id"].iloc[1])   # DROP_ROWS_WITHOUT_IDS=False
+    kept = trends_ids.drop_rows_without_ids(trends_ids.add_db_ids(rows, DB), keep={"survey_id": True})
+    assert kept["upc"].tolist() == ["N/1", "N/2"] and pd.isna(kept["survey_id"].iloc[1])   # KEEP_ROWS_WITHOUT_SURVEY_ID
 
 
 def test_view_rows_without_ids_kept_when_not_dropping():
     out = view_ids.add_db_ids(view_rows(("N/1", "Pothole", None), ("N/2", "Pothole", None)), DB)
     assert view_ids.drop_rows_without_ids(out)["upc"].tolist() == ["N/1"]
-    kept = view_ids.drop_rows_without_ids(out, drop=False)
+    kept = view_ids.drop_rows_without_ids(out, keep={"survey_id": True})
     assert kept["upc"].tolist() == ["N/1", "N/2"] and pd.isna(kept["survey_id"].iloc[1])
 
 
-def test_drop_rows_setting_from_env(monkeypatch):
+def test_keep_rows_settings_from_env(monkeypatch):
     from ris_kpi import config
     for value, expected in (("False", False), ("no", False), ("TRUE", True), ("", True)):
-        monkeypatch.setenv("DROP_ROWS_WITHOUT_IDS", value)
-        assert config.env_bool("DROP_ROWS_WITHOUT_IDS", True) is expected
-    assert config.RisView.DROP_ROWS_WITHOUT_IDS is config.RisTrends.DROP_ROWS_WITHOUT_IDS   # one setting, both tables
+        monkeypatch.setenv("KEEP_ROWS_WITHOUT_SURVEY_SOURCE_ID", value)
+        assert config.env_bool("KEEP_ROWS_WITHOUT_SURVEY_SOURCE_ID", True) is expected
+    # the UPC filter follows KEEP_ROWS_WITHOUT_UPC_ID, the same for both tables
+    assert config.RisView.FILTER_BY_PROJECT_MASTER is config.RisTrends.FILTER_BY_PROJECT_MASTER         is (not config.env_bool("KEEP_ROWS_WITHOUT_UPC_ID", False))
+
+
+def test_one_setting_per_id(monkeypatch):
+    from ris_kpi import config
+    df = pd.DataFrame({"upc": ["a", "b", "c", "d", "e"], "phase": ["1"] * 5, "cycle": ["1"] * 5,
+                       "defect_detected_on": ["2026-01-05"] * 5, "defect_type": ["Pothole"] * 4 + ["Total"],
+                       "upc_id": [None, "u", "u", "u", "u"], "defect_type_id": ["d", None, "d", "d", None],
+                       "survey_id": ["s", "s", None, "s", "s"], "survey_source_id": ["x", "x", "x", None, "x"]})
+    assert view_ids.drop_rows_without_ids(df)["upc"].tolist() == ["b", "e"]       # defaults: only defect_type_id kept
+    for col, setting in (("upc_id", "KEEP_ROWS_WITHOUT_UPC_ID"), ("survey_id", "KEEP_ROWS_WITHOUT_SURVEY_ID"),
+                         ("survey_source_id", "KEEP_ROWS_WITHOUT_SURVEY_SOURCE_ID")):
+        monkeypatch.setattr(config, setting, True)
+    assert view_ids.drop_rows_without_ids(df)["upc"].tolist() == ["a", "b", "c", "d", "e"]
+    monkeypatch.setattr(config, "KEEP_ROWS_WITHOUT_DEFECT_TYPE_ID", False)
+    assert view_ids.drop_rows_without_ids(df)["upc"].tolist() == ["a", "c", "d", "e"]   # Total never dropped for it
+    assert trends_ids.drop_rows_without_ids(df.drop(columns="defect_type_id"))["upc"].tolist() == list("abcde")
 
 
 def test_upc_lengths_from_master_upc_project():

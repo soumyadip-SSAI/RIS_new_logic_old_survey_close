@@ -3,6 +3,10 @@
 > **This copy (`ris_kpi_golden_survey_processed_open`): every status is Open.** `RisView.ALL_OPEN = True` in
 > `src/ris_kpi/config.py`: `dlm_defect_case` / `udm_defect_reference` are not read, every silver status row has
 > `final_status` Open, so `intermediate_10m_data` / `ris_view_data` have Open statuses only (close rows = 0).
+> **Rows without DB ids, one setting per id (`.env`):** `KEEP_ROWS_WITHOUT_UPC_ID=False` (`upc_id` gives the UPC
+> lengths: UPCs not in `master_upc_project` are left out), `KEEP_ROWS_WITHOUT_DEFECT_TYPE_ID=True`,
+> `KEEP_ROWS_WITHOUT_SURVEY_ID=True`, `KEEP_ROWS_WITHOUT_SURVEY_SOURCE_ID=True`: rows are created with the empty ids.
+> Rows with empty ids cannot be pushed to columns that must not be NULL.
 
 Gold for the surveys already processed into silver, run by hand (no cron), **one survey at a time**:
 
@@ -165,8 +169,10 @@ Run settings live in `.env` in the repository root.
 | `RIS_KPI_STORAGE` | `s3` | `s3`: read and write S3 (EC2). `local`: `input_data/` and `output_data/` in the repository |
 | `CONSIDER_UPC_LIST` | `True` | must stay `True`: the surveys of `UPC_LIST_FILE` |
 | `UPC_LIST_FILE` | `upc_to_run.csv` | survey list (`upc`, `phase`, `cycle`, `zone`), relative to the repository root or absolute; read by `ris-kpi` and by `db_push` |
-| `KEEP_ROWS_WITHOUT_SURVEY_ID` | `True` in `.env` | `True`: rows without `survey_id` are kept with it empty and pushed as NULL (see [DB ids](#db-ids-of-existing-rows-sync-db-ids)). `False`: `DROP_ROWS_WITHOUT_IDS` applies |
-| `DROP_ROWS_WITHOUT_IDS` | `True` | `ris_view_data` and `ris_trends_data` rows with an empty `upc_id`, `survey_id` or `survey_source_id`. `True`: dropped. `False`: kept with the empty ids. Logged either way |
+| `KEEP_ROWS_WITHOUT_UPC_ID` | `False` | rows with an empty `upc_id`. `True`: kept with it empty; UPCs not in `master_upc_project` are then not filtered out (empty UPC lengths). `False`: dropped, and those UPCs are left out |
+| `KEEP_ROWS_WITHOUT_DEFECT_TYPE_ID` | `True` | `ris_view_data` rows with an empty `defect_type_id` (Total rows never have one and are never dropped for it). `True`: kept. `False`: dropped |
+| `KEEP_ROWS_WITHOUT_SURVEY_ID` | `False` (`True` in `.env`) | rows with an empty `survey_id`. `True`: kept with it empty and pushed as NULL (see [DB ids](#db-ids-of-existing-rows-sync-db-ids)). `False`: dropped |
+| `KEEP_ROWS_WITHOUT_SURVEY_SOURCE_ID` | `False` (`True` in `.env`) | rows with an empty `survey_source_id`. `True`: kept with it empty. `False`: dropped |
 | `S3_DB_TABLES_DIR` | the current DB export folder | input: DB tables (`dlm_defect_case`, `udm_defect_reference`, `master_upc_project`, ..., `ris_view_kpi`, `ris_trends_kpi`) |
 | `S3_SILVER_INPUT_DIR` | `s3://dhms-new-stgae/DHMS/NSV/Silver` | input: silver tables, `Zone=/Phase=/Cycle=/UPC=` folders |
 | `S3_GOLD_OUTPUT_DIR` | `s3://dhms-new-stgae/DHMS/NSV/Gold/Processed_surveys` | output: one `Zone=/Phase=/Cycle=/UPC=` folder per survey; `db_push` reads the same folders |
@@ -248,7 +254,7 @@ One row per survey, defect type (plus `Total`), pavement group and status (`open
   | `defect_type_id` | `master_defect_type` | survey_system + asset_type + defect_name (as before; Rutting `PAVEMENT`, else `Flexible Pavement`; `Total`: none) |
   | `id` | — | a random uuid4 per row, set on INSERT and kept by UPDATE runs |
 
-  Rows with an empty `upc_id`, `survey_id` or `survey_source_id` are **dropped** and logged (`DROP_ROWS_WITHOUT_IDS=True` in `.env`; `False` keeps them with the empty ids, for ris_view_data and ris_trends_data).
+  Rows with an empty id are kept or dropped per id, logged either way: `KEEP_ROWS_WITHOUT_UPC_ID`, `KEEP_ROWS_WITHOUT_DEFECT_TYPE_ID`, `KEEP_ROWS_WITHOUT_SURVEY_ID`, `KEEP_ROWS_WITHOUT_SURVEY_SOURCE_ID` in `.env` (`True` = kept with the id empty, `False` = dropped; `src/ris_kpi/common/id_rules.py`), for ris_view_data and ris_trends_data.
 - **Columns:**
   `id, survey_source_id, upc, upc_id, phase, cycle, defect_detected_on, survey_id, defect_type, defect_type_id, pavement_type, status, upc_length_km, upc_lane_length_km, total_defects_ca, affected_length_ca_m, affected_length_ca_km, created_at, updated_at`.
 
@@ -307,7 +313,7 @@ place with the same names.
   keeps its ids, so the push updates those rows instead of inserting them a second time. The DB sync runs after it
   and wins.
 - **Old surveys without a `survey_id`** (`KEEP_ROWS_WITHOUT_SURVEY_ID=True`):
-  - `ris-kpi run` keeps the rows of a survey with no `survey_id` in the DB (`survey_data_map` / `wfm_survey_schedule`), with `survey_id` empty. Rows without `upc_id` or `survey_source_id` are still dropped.
+  - `ris-kpi run` keeps the rows of a survey with no `survey_id` in the DB (`survey_data_map` / `wfm_survey_schedule`), with `survey_id` empty. Rows without `upc_id` / `survey_source_id` follow their own settings.
   - The push writes the empty `survey_id` as NULL. A dummy id is not possible: in the DB `survey_id` is a `uuid` with a foreign key to `wfm_survey_schedule`.
   - sync-db-ids matches an empty `survey_id` with the DB's NULL, so after the first push these rows are found again on the other key columns and later pushes update them.
 
