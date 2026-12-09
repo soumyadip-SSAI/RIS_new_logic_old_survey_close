@@ -1,5 +1,9 @@
 # RIS KPI (new silver logic) - processed surveys
 
+> **This copy (`ris_kpi_golden_survey_processed_open`): every status is Open.** `RisView.ALL_OPEN = True` in
+> `src/ris_kpi/config.py`: `dlm_defect_case` / `udm_defect_reference` are not read, every silver status row has
+> `final_status` Open, so `intermediate_10m_data` / `ris_view_data` have Open statuses only (close rows = 0).
+
 Gold for the surveys already processed into silver, run by hand (no cron), **one survey at a time**:
 
 1. List the surveys in `upc_to_run.csv` (`upc`, `phase`, `cycle`, `zone`; one survey or several).
