@@ -67,3 +67,20 @@ def test_rows_kept_without_survey_ids_but_not_without_upc_id():
     assert out[["survey_id", "survey_source_id"]].isna().all().all()
     no_upc = drop_rows_without_ids(out.assign(upc_id=[pd.NA] + ["u1"] * (len(out) - 1)), keep=keep)
     assert len(no_upc) == len(out) - 1                                    # a row without upc_id is dropped
+
+
+def test_defect_type_refresh_without_survey_source_id():
+    """Rows kept without survey_source_id (empty master_survey_system in the DB export): the defect_type_id refresh
+    does not fail and keeps the ids the rows already have."""
+    import pandas as pd
+
+    from ris_kpi.ris_view.db_ids import refresh_defect_type_ids
+
+    df = pd.DataFrame({"defect_type": ["Pothole", "Total"], "pavement_type": [None, None],
+                       "survey_source_id": [None, None], "defect_type_id": ["d-pot", None], "updated_at": ["t0", "t0"]})
+    db = {"master_survey_system": pd.DataFrame(columns=["id", "system_code"], dtype="string"),
+          "master_defect_type": pd.DataFrame({"id": ["d-pot"], "survey_system": ["NSV"],
+                                              "asset_type": ["Flexible Pavement"], "defect_name": ["Pothole"]})}
+    out = refresh_defect_type_ids(df, db, touch=("updated_at", "t1"))
+    assert out["defect_type_id"].tolist()[0] == "d-pot" and pd.isna(out["defect_type_id"].iloc[1])
+    assert out["updated_at"].tolist() == ["t0", "t0"]

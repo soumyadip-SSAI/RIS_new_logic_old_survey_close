@@ -123,7 +123,9 @@ def refresh_defect_type_ids(df, db_tables, touch=None):
     sys_tab = db_tables["master_survey_system"]
     code = dict(zip(text_id(sys_tab["id"]), sys_tab["system_code"].astype("string").str.strip()))
     work = df.copy()
-    work["_src"] = text_id(work["survey_source_id"]).map(code)
+    # as text: with no match at all (e.g. empty master_survey_system) map() gives a float column, which cannot be
+    # merged with the text keys of master_defect_type
+    work["_src"] = text_id(work["survey_source_id"]).map(code).astype("string")
     work["source_system"] = work["_src"]
     work = _add_defect_type_id(work, db_tables["master_defect_type"])
     old = df["defect_type_id"].astype("string")

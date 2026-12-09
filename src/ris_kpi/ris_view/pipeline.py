@@ -20,6 +20,10 @@ Scenario 2 is also the run after a defect status change (cases closed / assigned
 Outputs: <root>/<table>.csv (common/storage.py). `ris-kpi run` starts every survey in an empty folder, so it is
 scenario 1 (insert, then update with the DB statuses) every time (common/surveys.py).
 A failing step raises; the steps after it are not run.
+
+THIS COPY (ris_kpi_golden_survey_processed_open, RisView.ALL_OPEN = True): old surveys, every defect Open, no closure.
+Scenario 1 runs 1a only: 1b would only take the statuses again, which stay Open, and recalculate the same
+intermediate_10m_data / ris_view_data. Scenario 2 and selected steps are unchanged.
 """
 import logging
 import time
@@ -92,7 +96,10 @@ def run_ris_view(steps=None, run_time=None):
         if new:
             log.info("Scenario 1 — new surveys:\n  %s", "\n  ".join(sorted(new)))
             run_steps(INSERT, new, run_time, "Scenario 1a (insert new surveys)")
-            run_steps(UPDATE, None, run_time, "Scenario 1b (update all surveys)")
+            if RisView.ALL_OPEN:
+                log.info("Scenario 1b skipped: every status is Open (RisView.ALL_OPEN), nothing to update")
+            else:
+                run_steps(UPDATE, None, run_time, "Scenario 1b (update all surveys)")
             scenario = 1
         else:
             log.info("Scenario 2 — no new survey: update all surveys")
